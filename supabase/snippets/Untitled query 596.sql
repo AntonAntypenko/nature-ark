@@ -1,0 +1,1 @@
+ALTER TYPE expense_status ADD VALUE 'stocked';
