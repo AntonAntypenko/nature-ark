@@ -12,7 +12,8 @@
     "sb:reset": "npx supabase db reset --local",
     "sb:push": "npx supabase db push --local",
     "sb:list": "npx supabase migration list --local",
-    "set-admin": "ts-node scripts/set-admin.ts"
+    "set-admin": "ts-node scripts/set-admin.ts",
+    "set-demo-data": "ts-node scripts/seed-demo-data.ts"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.82",
