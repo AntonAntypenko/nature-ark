@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { useForm, useFieldArray } from "react-hook-form";
+import { useMemo, useState, useTransition } from "react";
+import { useForm, useFieldArray, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import {
@@ -15,6 +15,8 @@ import {
 } from "@/server/actions/expenses";
 import { InventoryItem } from "@/shared/schemas/inventory";
 import { CreateInventoryModal } from "@/components/modals/create-inventory-modal";
+import { summarizeExpenseAudit } from "@/lib/price-audit";
+import { PriceAuditStrip } from "../price-audit-strip";
 
 interface Props {
   expense: Expense;
@@ -30,9 +32,14 @@ export function ExpenseEditForm({ expense, inventory }: Props) {
   const [localInventory, setLocalInventory] =
     useState<InventoryItem[]>(inventory);
 
+  const inventoryMap = useMemo(
+    () => new Map(localInventory.map(i => [i.id, i])),
+    [localInventory]
+  );
+
   const isReadOnly = expense.status === "stocked";
 
-  const { register, control, handleSubmit, setValue, getValues } =
+  const { register, control, handleSubmit, getValues } =
     useForm<ExpenseFormValues>({
       resolver: zodResolver(expenseFormSchema),
       defaultValues: {
@@ -61,6 +68,13 @@ export function ExpenseEditForm({ expense, inventory }: Props) {
     control,
     name: "items",
   });
+
+  const watchedItems = useWatch({ control, name: "items" }) ?? [];
+
+  const auditSummary = useMemo(
+    () => summarizeExpenseAudit(watchedItems, inventoryMap),
+    [watchedItems, inventoryMap]
+  );
 
   const onSubmit = (data: ExpenseFormValues) => {
     startTransition(async () => {
@@ -168,6 +182,41 @@ export function ExpenseEditForm({ expense, inventory }: Props) {
           </select>
         </div>
 
+        {auditSummary.auditedCount > 0 && (
+          <div
+            className={`rounded-lg border p-4 text-sm ${
+              auditSummary.overpayCount > 0
+                ? "border-red-200 bg-red-50 text-red-900"
+                : auditSummary.warningCount > 0
+                  ? "border-amber-200 bg-amber-50 text-amber-900"
+                  : "border-green-200 bg-green-50 text-green-900"
+            }`}
+          >
+            <div className="font-semibold">
+              {auditSummary.overpayCount > 0
+                ? `Price Audit Alert: ${auditSummary.overpayCount} item(s) significantly above Prozorro market price`
+                : auditSummary.warningCount > 0
+                  ? `Price Audit Notice: ${auditSummary.warningCount} item(s) slightly above market price`
+                  : `Price Audit Passed: all ${auditSummary.auditedCount} matched item(s) are within or below market prices`}
+            </div>
+            {auditSummary.totalOverpayment > 0 && (
+              <div className="mt-1">
+                Total estimated overpayment on this receipt:{" "}
+                <span className="font-bold">
+                  +{auditSummary.totalOverpayment.toFixed(2)} UAH
+                </span>
+                . Click any Prozorro benchmark below to inspect cheaper
+                suppliers.
+              </div>
+            )}
+            {isReadOnly && (
+              <div className="mt-1 text-xs opacity-75">
+                Note: Compared against current Prozorro market benchmarks.
+              </div>
+            )}
+          </div>
+        )}
+
         <div>
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-xl font-bold">Expense Items</h2>
@@ -194,84 +243,101 @@ export function ExpenseEditForm({ expense, inventory }: Props) {
           </div>
 
           <div className="flex flex-col gap-4">
-            {fields.map((field, index) => (
-              <div
-                key={field.id}
-                className={`grid grid-cols-8 items-center gap-3 rounded border p-4 ${isReadOnly ? "bg-gray-50" : "bg-white"}`}
-              >
-                <input
-                  type="hidden"
-                  {...register(`items.${index}.id` as const)}
-                />
+            {fields.map((field, index) => {
+              const currentRow = watchedItems[index];
+              const selectedInventory = currentRow?.inventory_item_id
+                ? inventoryMap.get(currentRow.inventory_item_id)
+                : undefined;
 
-                <input
-                  {...register(`items.${index}.raw_item_name` as const)}
-                  className="col-span-2 rounded border p-2"
-                  placeholder="Raw Item Name"
-                  disabled={isReadOnly}
-                />
-                <input
-                  {...register(`items.${index}.quantity` as const)}
-                  type="number"
-                  step="0.001"
-                  className="rounded border p-2"
-                  placeholder="Qty"
-                  disabled={isReadOnly}
-                />
-                <input
-                  {...register(`items.${index}.unit_price` as const)}
-                  type="number"
-                  step="0.01"
-                  className="rounded border p-2"
-                  placeholder="Price"
-                  disabled={isReadOnly}
-                />
-                <input
-                  {...register(`items.${index}.total_price` as const)}
-                  type="number"
-                  step="0.01"
-                  className="rounded border p-2"
-                  placeholder="Total"
-                  disabled={isReadOnly}
-                />
-
-                <div className="col-span-2 flex gap-2">
-                  <select
-                    {...register(`items.${index}.inventory_item_id` as const)}
-                    className="w-full rounded border p-2 text-sm"
-                    disabled={isReadOnly}
-                  >
-                    <option value="">Select Inventory...</option>
-                    {localInventory.map(i => (
-                      <option key={i.id} value={i.id}>
-                        {i.name}
-                      </option>
-                    ))}
-                  </select>
-                  {!isReadOnly && (
-                    <CreateInventoryModal
-                      onSuccess={newItem =>
-                        handleInventorySuccess(newItem, index)
-                      }
-                      buttonIcon={
-                        <span className="text-lg leading-none">+</span>
-                      }
-                      buttonClassName="flex items-center justify-center rounded bg-gray-800 px-3 py-2 text-white hover:bg-black transition-colors"
+              return (
+                <div
+                  key={field.id}
+                  className={`rounded border p-4 ${isReadOnly ? "bg-gray-50" : "bg-white"}`}
+                >
+                  <div className="grid grid-cols-8 items-center gap-3">
+                    <input
+                      type="hidden"
+                      {...register(`items.${index}.id` as const)}
                     />
-                  )}
-                </div>
 
-                {!isReadOnly && (
-                  <button
-                    type="button"
-                    onClick={() => remove(index)}
-                    className="text-center text-sm font-medium text-red-600 hover:underline"
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-            ))}
+                    <input
+                      {...register(`items.${index}.raw_item_name` as const)}
+                      className="col-span-2 rounded border p-2"
+                      placeholder="Raw Item Name"
+                      disabled={isReadOnly}
+                    />
+                    <input
+                      {...register(`items.${index}.quantity` as const)}
+                      type="number"
+                      step="0.001"
+                      className="rounded border p-2"
+                      placeholder="Qty"
+                      disabled={isReadOnly}
+                    />
+                    <input
+                      {...register(`items.${index}.unit_price` as const)}
+                      type="number"
+                      step="0.01"
+                      className="rounded border p-2"
+                      placeholder="Price"
+                      disabled={isReadOnly}
+                    />
+                    <input
+                      {...register(`items.${index}.total_price` as const)}
+                      type="number"
+                      step="0.01"
+                      className="rounded border p-2"
+                      placeholder="Total"
+                      disabled={isReadOnly}
+                    />
+
+                    <div className="col-span-2 flex gap-2">
+                      <select
+                        {...register(
+                          `items.${index}.inventory_item_id` as const
+                        )}
+                        className="w-full rounded border p-2 text-sm"
+                        disabled={isReadOnly}
+                      >
+                        <option value="">Select Inventory...</option>
+                        {localInventory.map(i => (
+                          <option key={i.id} value={i.id}>
+                            {i.name}
+                          </option>
+                        ))}
+                      </select>
+                      {!isReadOnly && (
+                        <CreateInventoryModal
+                          onSuccess={newItem =>
+                            handleInventorySuccess(newItem, index)
+                          }
+                          buttonIcon={
+                            <span className="text-lg leading-none">+</span>
+                          }
+                          buttonClassName="flex items-center justify-center rounded bg-gray-800 px-3 py-2 text-white hover:bg-black transition-colors"
+                        />
+                      )}
+                    </div>
+
+                    {!isReadOnly && (
+                      <button
+                        type="button"
+                        onClick={() => remove(index)}
+                        className="text-center text-sm font-medium text-red-600 hover:underline"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+
+                  <PriceAuditStrip
+                    inventoryItem={selectedInventory}
+                    unitPrice={currentRow?.unit_price}
+                    quantity={currentRow?.quantity}
+                  />
+                </div>
+              );
+            })}
           </div>
         </div>
 
