@@ -3,6 +3,7 @@ import { getLatestMarketSyncLog } from "@/server/services/market";
 import { deleteInventoryAction } from "@/server/actions/inventory";
 import { InventoryEditDialog } from "./inventory-edit-dialog";
 import { MarketSyncButton } from "./market-sync-button";
+import { MarketDetailsDialog } from "./market-details-dialog";
 import { CreateInventoryModal } from "@/components/modals/create-inventory-modal";
 
 export const maxDuration = 60;
@@ -49,22 +50,7 @@ export default async function Page() {
               <td className="border p-3">{item.target_stock}</td>
               <td className="border p-3">{item.current_stock}</td>
               <td className="border p-3">
-                {item.market_avg_price !== null ? (
-                  <div>
-                    <div className="font-medium">
-                      {Number(item.market_avg_price).toFixed(2)} UAH
-                    </div>
-                    {item.market_min_price !== null && (
-                      <div className="text-xs text-gray-500">
-                        min: {Number(item.market_min_price).toFixed(2)} UAH
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <span className="text-sm text-gray-400">
-                    {item.cpv_code ? "Not synced" : "No CPV"}
-                  </span>
-                )}
+                <MarketDetailsDialog item={item} />
               </td>
               <td className="border p-3">
                 <div className="flex items-center gap-4">
