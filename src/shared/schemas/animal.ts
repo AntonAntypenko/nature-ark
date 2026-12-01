@@ -16,23 +16,44 @@ export const dietCategorySchema = z.enum([
 
 export const animalGenderSchema = z.enum(["male", "female", "unknown"]);
 
+const optionalUuid = z
+  .string()
+  .uuid()
+  .nullable()
+  .optional()
+  .or(z.literal(""))
+  .transform(val => (val === "" ? null : val));
+
+const optionalText = z
+  .string()
+  .nullable()
+  .optional()
+  .transform(val => (val === "" ? null : val));
+
 export const animalFormSchema = z.object({
-  name: z.string().min(1),
-  species: z.string().min(1),
-  scientific_name: z.string().nullable().optional(),
-  inventory_number: z.string().min(1),
+  name: z.string().trim().min(1, "Вкажіть ім'я тварини"),
+  species: z.string().trim().min(1, "Вкажіть вид тварини"),
+  scientific_name: optionalText,
+  inventory_number: z.string().trim().min(1, "Вкажіть інвентарний номер"),
   gender: animalGenderSchema.nullable().optional(),
-  birth_date: z.string().nullable().optional(),
-  enclosure_id: z.string().uuid().nullable(),
+  birth_date: optionalText,
+  enclosure_id: optionalUuid,
   status: animalStatusSchema,
-  weight_kg: z.coerce.number().positive(),
+  weight_kg: z.coerce.number().positive("Вага має бути більшою за 0"),
   diet_type: dietCategorySchema,
-  daily_food_norm_kg: z.coerce.number().positive(),
-  estimated_daily_cost: z.coerce.number().nonnegative(),
+  daily_food_norm_kg: z.coerce
+    .number()
+    .positive("Добова норма має бути більшою за 0"),
+  estimated_daily_cost: z.coerce
+    .number()
+    .nonnegative("Вартість не може бути від'ємною"),
   is_winter_heating_required: z.boolean(),
-  notes: z.string().nullable().optional(),
+  notes: optionalText,
 });
 
+export type AnimalStatus = z.infer<typeof animalStatusSchema>;
+export type DietCategory = z.infer<typeof dietCategorySchema>;
+export type AnimalGender = z.infer<typeof animalGenderSchema>;
 export type AnimalFormValues = z.infer<typeof animalFormSchema>;
 
 export type Animal = AnimalFormValues & {

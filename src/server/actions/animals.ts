@@ -4,30 +4,82 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { animalFormSchema, AnimalFormValues } from "@/shared/schemas/animal";
 
-export async function createAnimalAction(data: AnimalFormValues) {
-  const supabase = await createClient();
-  const parsed = animalFormSchema.parse(data);
+type AnimalActionResult =
+  | { success: true; id?: string }
+  | { success: false; error: string };
 
-  const { error } = await supabase.from("animals").insert(parsed);
+export async function createAnimalAction(
+  data: AnimalFormValues
+): Promise<AnimalActionResult> {
+  const supabase = await createClient();
+  const parsed = animalFormSchema.safeParse(data);
+
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Некоректні дані форми",
+    };
+  }
+
+  const { data: created, error } = await supabase
+    .from("animals")
+    .insert(parsed.data)
+    .select("id")
+    .single();
 
   if (error) {
-    throw new Error(error.message);
+    if (error.code === "23505") {
+      return {
+        success: false,
+        error: "Тварина з таким інвентарним номером уже існує",
+      };
+    }
+    return { success: false, error: error.message };
   }
 
   revalidatePath("/dashboard/animals");
+  revalidatePath("/dashboard");
+
+  return { success: true, id: created.id as string };
 }
 
-export async function updateAnimalAction(id: string, data: AnimalFormValues) {
+export async function updateAnimalAction(
+  id: string,
+  data: AnimalFormValues
+): Promise<AnimalActionResult> {
   const supabase = await createClient();
-  const parsed = animalFormSchema.parse(data);
+  const parsed = animalFormSchema.safeParse(data);
 
-  const { error } = await supabase.from("animals").update(parsed).eq("id", id);
+  if (!parsed.success) {
+    return {
+      success: false,
+      error: parsed.error.issues[0]?.message ?? "Некоректні дані форми",
+    };
+  }
+
+  const { error } = await supabase
+    .from("animals")
+    .update({
+      ...parsed.data,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id);
 
   if (error) {
-    throw new Error(error.message);
+    if (error.code === "23505") {
+      return {
+        success: false,
+        error: "Тварина з таким інвентарним номером уже існує",
+      };
+    }
+    return { success: false, error: error.message };
   }
 
   revalidatePath("/dashboard/animals");
+  revalidatePath(`/dashboard/animals/${id}`);
+  revalidatePath("/dashboard");
+
+  return { success: true, id };
 }
 
 export async function deleteAnimalAction(id: string) {
@@ -40,4 +92,5 @@ export async function deleteAnimalAction(id: string) {
   }
 
   revalidatePath("/dashboard/animals");
+  revalidatePath("/dashboard");
 }

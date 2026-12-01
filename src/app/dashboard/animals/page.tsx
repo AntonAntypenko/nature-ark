@@ -1,64 +1,138 @@
+import Link from "next/link";
 import { getAnimals } from "@/server/services/animals";
-import { getEnclosures } from "@/server/services/enclosures";
 import { deleteAnimalAction } from "@/server/actions/animals";
-import { AnimalForm } from "./animal-form";
-import { AnimalEditDialog } from "./animal-edit-dialog";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import type { AnimalStatus, DietCategory } from "@/shared/schemas/animal";
 
-export default async function Page() {
-  const [animals, enclosures] = await Promise.all([
-    getAnimals(),
-    getEnclosures(),
-  ]);
+const STATUS_LABELS: Record<AnimalStatus, string> = {
+  healthy: "Здорова",
+  sick: "Хвора",
+  quarantine: "Карантин",
+  recovery: "Відновлення",
+};
+
+const STATUS_STYLES: Record<AnimalStatus, string> = {
+  healthy: "bg-emerald-100 text-emerald-800",
+  sick: "bg-red-100 text-red-800",
+  quarantine: "bg-amber-100 text-amber-800",
+  recovery: "bg-blue-100 text-blue-800",
+};
+
+const DIET_LABELS: Record<DietCategory, string> = {
+  carnivore: "Хижак",
+  herbivore: "Травоїдна",
+  omnivore: "Всеїдна",
+  piscivore: "Рибоїдна",
+};
+
+export default async function AnimalsPage() {
+  const animals = await getAnimals();
 
   return (
-    <div className="p-6 font-sans">
-      <h1 className="mb-6 text-2xl font-bold">Animals Catalog</h1>
+    <div className="space-y-6 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Каталог тварин</h1>
+          <p className="text-muted-foreground text-sm">
+            Усього в обліку: {animals.length}
+          </p>
+        </div>
 
-      <AnimalForm enclosures={enclosures} />
+        <Button asChild>
+          <Link href="/dashboard/animals/new">+ Додати тварину</Link>
+        </Button>
+      </div>
 
-      <table className="w-full border-collapse border text-left">
-        <thead>
-          <tr className="bg-gray-50">
-            <th className="border p-3">Inv No.</th>
-            <th className="border p-3">Name</th>
-            <th className="border p-3">Species</th>
-            <th className="border p-3">Enclosure</th>
-            <th className="border p-3">Status</th>
-            <th className="border p-3">Diet</th>
-            <th className="border p-3">Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {animals.map(animal => (
-            <tr key={animal.id}>
-              <td className="border p-3">{animal.inventory_number}</td>
-              <td className="border p-3 font-medium">{animal.name}</td>
-              <td className="border p-3">{animal.species}</td>
-              <td className="border p-3">{animal.enclosures?.name || "—"}</td>
-              <td className="border p-3">{animal.status}</td>
-              <td className="border p-3">{animal.diet_type}</td>
-              <td className="border p-3">
-                <div className="flex items-center gap-4">
-                  <AnimalEditDialog animal={animal} enclosures={enclosures} />
-                  <form
-                    action={async () => {
-                      "use server";
-                      await deleteAnimalAction(animal.id);
-                    }}
-                  >
-                    <button
-                      type="submit"
-                      className="text-red-600 hover:underline"
-                    >
-                      Delete
-                    </button>
-                  </form>
-                </div>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <Card>
+        <CardContent className="p-0">
+          {animals.length === 0 ? (
+            <div className="text-muted-foreground py-12 text-center text-sm">
+              Тварин ще не додано. Натисніть «+ Додати тварину», щоб створити
+              першу картку.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="bg-muted/40 text-muted-foreground border-b text-xs">
+                    <th className="p-3 font-medium">Інв. №</th>
+                    <th className="p-3 font-medium">Ім&apos;я</th>
+                    <th className="p-3 font-medium">Вид</th>
+                    <th className="p-3 font-medium">Вольєр</th>
+                    <th className="p-3 font-medium">Стан</th>
+                    <th className="p-3 font-medium">Тип харчування</th>
+                    <th className="p-3 font-medium">Вага</th>
+                    <th className="p-3 text-right font-medium">Дії</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {animals.map(animal => (
+                    <tr key={animal.id} className="hover:bg-muted/30">
+                      <td className="text-muted-foreground p-3 font-mono text-xs whitespace-nowrap">
+                        {animal.inventory_number}
+                      </td>
+                      <td className="p-3 font-medium">
+                        <Link
+                          href={`/dashboard/animals/${animal.id}`}
+                          className="text-primary hover:underline"
+                        >
+                          {animal.name}
+                        </Link>
+                      </td>
+                      <td className="p-3">
+                        <div>{animal.species}</div>
+                        {animal.scientific_name && (
+                          <div className="text-muted-foreground text-xs italic">
+                            {animal.scientific_name}
+                          </div>
+                        )}
+                      </td>
+                      <td className="text-muted-foreground p-3">
+                        {animal.enclosures?.name || "—"}
+                      </td>
+                      <td className="p-3">
+                        <span
+                          className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[animal.status]}`}
+                        >
+                          {STATUS_LABELS[animal.status]}
+                        </span>
+                      </td>
+                      <td className="p-3">{DIET_LABELS[animal.diet_type]}</td>
+                      <td className="p-3 whitespace-nowrap">
+                        {animal.weight_kg} кг
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-3">
+                          <Link
+                            href={`/dashboard/animals/${animal.id}`}
+                            className="font-medium text-blue-600 hover:underline"
+                          >
+                            Відкрити
+                          </Link>
+                          <form
+                            action={async () => {
+                              "use server";
+                              await deleteAnimalAction(animal.id);
+                            }}
+                          >
+                            <button
+                              type="submit"
+                              className="text-red-600 hover:underline"
+                            >
+                              Видалити
+                            </button>
+                          </form>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }
