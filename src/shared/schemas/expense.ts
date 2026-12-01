@@ -48,6 +48,8 @@ export const expenseFormSchema = z.object({
 
 export type ExpenseItemFormValues = z.infer<typeof expenseItemSchema>;
 export type ExpenseFormValues = z.infer<typeof expenseFormSchema>;
+export type ExpenseStatus = z.infer<typeof expenseStatusSchema>;
+export type ExpenseCategory = z.infer<typeof expenseCategorySchema>;
 
 export type ExpenseItem = ExpenseItemFormValues & {
   id: string;
