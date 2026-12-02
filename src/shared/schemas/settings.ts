@@ -37,7 +37,6 @@ export const systemSettingsFormSchema = z
       .trim()
       .max(100)
       .nullable()
-      .optional()
       .transform(val => (val === "" ? null : (val ?? null))),
     warning_overpay_percent: z.coerce
       .number()
