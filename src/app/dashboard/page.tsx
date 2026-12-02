@@ -19,7 +19,10 @@ import {
 import { Button } from "@/components/ui/button";
 import { MarketDetailsDialog } from "./inventory/market-details-dialog";
 import { ExpensesCharts } from "./expenses-charts";
-import { AiAdvisorPlaceholder } from "./ai-advisor-placeholder";
+import { getDashboardAiSummary } from "@/server/services/ai-analytics";
+import { AiAdvisorCard } from "./ai-advisor-card";
+
+export const maxDuration = 60;
 
 function formatUah(amount: number): string {
   return `${Math.round(amount).toLocaleString("uk-UA")} ₴`;
@@ -33,7 +36,11 @@ const EXPENSE_STATUS_LABELS: Record<string, string> = {
 };
 
 export default async function DashboardPage() {
-  const data = await getDashboardData();
+  const [data, aiSummary] = await Promise.all([
+    getDashboardData(),
+    getDashboardAiSummary(),
+  ]);
+
   const {
     kpis,
     unfedAnimalsToday,
@@ -314,11 +321,7 @@ export default async function DashboardPage() {
           </CardContent>
         </Card>
 
-        <AiAdvisorPlaceholder
-          criticalStockCount={criticalItems.length}
-          flaggedInvoicesCount={kpis.flaggedInvoicesCount}
-          profitableSubstitutesCount={profitableSubstitutes.length}
-        />
+        <AiAdvisorCard summary={aiSummary} />
       </div>
 
       {/* Ряд 3: Графіки витрат */}
