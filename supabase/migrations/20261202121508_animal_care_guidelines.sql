@@ -1,0 +1,2 @@
+ALTER TABLE public.animals
+    ADD COLUMN IF NOT EXISTS care_guidelines JSONB DEFAULT NULL;
