@@ -56,10 +56,47 @@ export type DietCategory = z.infer<typeof dietCategorySchema>;
 export type AnimalGender = z.infer<typeof animalGenderSchema>;
 export type AnimalFormValues = z.infer<typeof animalFormSchema>;
 
+export const extractedCareGuidelinesSchema = z.object({
+  summary: z
+    .string()
+    .describe("Short 2-3 sentence Ukrainian overview of the care guideline"),
+  recommended_diet: z
+    .array(z.string())
+    .describe(
+      "Recommended foods, portions, vitamins, or feeding rules in Ukrainian"
+    ),
+  forbidden_foods: z
+    .array(z.string())
+    .describe(
+      "Forbidden, toxic, or restricted foods/ingredients in Ukrainian (empty array if none mentioned)"
+    ),
+  seasonal_and_fasting_notes: z
+    .string()
+    .describe(
+      "Seasonal diet adjustments, fasting days, or temperature/heating requirements in Ukrainian"
+    ),
+  housing_and_health_notes: z
+    .string()
+    .describe(
+      "Enclosure conditions, veterinary care, behavioral or health notes in Ukrainian"
+    ),
+});
+
+export const animalCareGuidelinesSchema = extractedCareGuidelinesSchema.extend({
+  source_file_name: z.string().nullable(),
+  extracted_at: z.string(),
+});
+
+export type ExtractedCareGuidelines = z.infer<
+  typeof extractedCareGuidelinesSchema
+>;
+export type AnimalCareGuidelines = z.infer<typeof animalCareGuidelinesSchema>;
+
 export type Animal = AnimalFormValues & {
   id: string;
   created_at: string;
   updated_at: string;
+  care_guidelines?: AnimalCareGuidelines | null;
   enclosures?: {
     name: string;
   } | null;

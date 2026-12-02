@@ -1,4 +1,5 @@
 export * from "./ai-analytics";
+export * from "./animal-ai";
 export * from "./animals";
 export * from "./expenses";
 export * from "./enclosures";
