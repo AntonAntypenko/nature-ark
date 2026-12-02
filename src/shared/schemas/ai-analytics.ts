@@ -155,3 +155,21 @@ export type AiRecommendation = {
     invoice_number: string | null;
   } | null;
 };
+
+export type AiAuditRunWithStats = AiAuditRun & {
+  animals?: {
+    id: string;
+    name: string;
+    inventory_number: string;
+  } | null;
+  stats: {
+    total: number;
+    newCount: number;
+    acceptedCount: number;
+    deferredCount: number;
+    dismissedCount: number;
+    resolvedCount: number;
+    reviewedCount: number;
+    criticalNewCount: number;
+  };
+};

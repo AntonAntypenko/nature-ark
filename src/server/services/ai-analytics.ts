@@ -1,8 +1,10 @@
 import { createClient } from "@/lib/supabase/server";
 import { getDashboardData } from "@/server/services/dashboard";
+import { getSystemSettings } from "@/server/services/settings";
 import { generateGlobalAuditWithGemini } from "@/server/services/ai/analytics-advisor";
 import type {
   AiAuditRun,
+  AiAuditRunWithStats,
   AiRecommendation,
   AiRecommendationStatus,
 } from "@/shared/schemas";
@@ -13,6 +15,39 @@ export interface DashboardAiSummary {
   criticalNewCount: number;
   acceptedCount: number;
   topRecommendations: AiRecommendation[];
+}
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PRIORITY_RANK: Record<AiRecommendation["priority"], number> = {
+  critical: 0,
+  high: 1,
+  medium: 2,
+};
+
+function normalizeRegion(region: string | null | undefined): string {
+  if (!region) return "";
+  return region
+    .toLowerCase()
+    .replace(/область|обл\.|м\./g, "")
+    .trim();
+}
+
+function isLocalRegion(
+  supplierRegion: string | null | undefined,
+  zooRegion: string
+): boolean {
+  const s = normalizeRegion(supplierRegion);
+  const z = normalizeRegion(zooRegion);
+  if (!s || !z) return false;
+
+  if (s === z || s.includes(z) || z.includes(s)) return true;
+
+  // м. Київ та Київська область вважаються одним локальним регіоном для логістики
+  const isKyivSupplier = s.startsWith("київ");
+  const isKyivZoo = z.startsWith("київ");
+  return isKyivSupplier && isKyivZoo;
 }
 
 export async function getLatestAuditRun(
@@ -33,6 +68,110 @@ export async function getLatestAuditRun(
   }
 
   return (data as AiAuditRun | null) ?? null;
+}
+
+export async function getAuditRunsWithStats(
+  limit = 30
+): Promise<AiAuditRunWithStats[]> {
+  const supabase = await createClient();
+
+  const { data, error } = await supabase
+    .from("ai_audit_runs")
+    .select(
+      "*, animals(id, name, inventory_number), ai_recommendations(id, status, priority)"
+    )
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    throw new Error(`Помилка завантаження списку аудитів: ${error.message}`);
+  }
+
+  type RawRun = AiAuditRun & {
+    animals?: { id: string; name: string; inventory_number: string } | null;
+    ai_recommendations?: Array<{
+      id: string;
+      status: AiRecommendationStatus;
+      priority: AiRecommendation["priority"];
+    }>;
+  };
+
+  return ((data ?? []) as unknown as RawRun[]).map(row => {
+    const recs = row.ai_recommendations ?? [];
+    const newCount = recs.filter(r => r.status === "new").length;
+    const acceptedCount = recs.filter(r => r.status === "accepted").length;
+    const deferredCount = recs.filter(r => r.status === "deferred").length;
+    const dismissedCount = recs.filter(r => r.status === "dismissed").length;
+    const resolvedCount = recs.filter(r => r.status === "resolved").length;
+    const criticalNewCount = recs.filter(
+      r => r.status === "new" && r.priority === "critical"
+    ).length;
+
+    const { ai_recommendations: _ignored, ...runFields } = row;
+
+    return {
+      ...runFields,
+      stats: {
+        total: recs.length,
+        newCount,
+        acceptedCount,
+        deferredCount,
+        dismissedCount,
+        resolvedCount,
+        reviewedCount: recs.length - newCount,
+        criticalNewCount,
+      },
+    };
+  });
+}
+
+export async function getAuditRunById(runId: string): Promise<{
+  run: AiAuditRun & {
+    animals?: { id: string; name: string; inventory_number: string } | null;
+  };
+  recommendations: AiRecommendation[];
+} | null> {
+  if (!UUID_REGEX.test(runId)) {
+    return null;
+  }
+
+  const supabase = await createClient();
+
+  const [runRes, recsRes] = await Promise.all([
+    supabase
+      .from("ai_audit_runs")
+      .select("*, animals(id, name, inventory_number)")
+      .eq("id", runId)
+      .maybeSingle(),
+    supabase
+      .from("ai_recommendations")
+      .select(
+        "*, animals(id, name, inventory_number), inventory_items(id, name, unit), expenses(id, vendor, invoice_number)"
+      )
+      .eq("run_id", runId)
+      .order("created_at", { ascending: true }),
+  ]);
+
+  if (runRes.error) {
+    throw new Error(`Помилка завантаження аудиту: ${runRes.error.message}`);
+  }
+  if (!runRes.data) {
+    return null;
+  }
+  if (recsRes.error) {
+    throw new Error(`Помилка завантаження порад: ${recsRes.error.message}`);
+  }
+
+  const recommendations = (
+    (recsRes.data ?? []) as unknown as AiRecommendation[]
+  ).sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority]);
+
+  return {
+    run: runRes.data as unknown as AiAuditRun & {
+      animals?: { id: string; name: string; inventory_number: string } | null;
+    },
+    recommendations,
+  };
 }
 
 export async function getAiRecommendations(
@@ -69,14 +208,8 @@ export async function getDashboardAiSummary(): Promise<DashboardAiSummary> {
     r => r.priority === "critical"
   ).length;
 
-  const priorityRank: Record<AiRecommendation["priority"], number> = {
-    critical: 0,
-    high: 1,
-    medium: 2,
-  };
-
   const topRecommendations = [...newItems]
-    .sort((a, b) => priorityRank[a.priority] - priorityRank[b.priority])
+    .sort((a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority])
     .slice(0, 3);
 
   return {
@@ -94,19 +227,21 @@ export async function runGlobalAiAudit(): Promise<{
 }> {
   const supabase = await createClient();
 
-  const [dashboardData, animalsRes, priorDecisionsRes] = await Promise.all([
-    getDashboardData(),
-    supabase
-      .from("animals")
-      .select("id, name, species, inventory_number, status, notes")
-      .order("inventory_number"),
-    supabase
-      .from("ai_recommendations")
-      .select("title, status, decision_note, category, decided_at")
-      .in("status", ["dismissed", "deferred", "accepted"])
-      .order("updated_at", { ascending: false })
-      .limit(15),
-  ]);
+  const [settings, dashboardData, animalsRes, priorDecisionsRes] =
+    await Promise.all([
+      getSystemSettings(),
+      getDashboardData(),
+      supabase
+        .from("animals")
+        .select("id, name, species, inventory_number, status, notes")
+        .order("inventory_number"),
+      supabase
+        .from("ai_recommendations")
+        .select("title, status, decision_note, category, decided_at")
+        .in("status", ["dismissed", "deferred", "accepted"])
+        .order("updated_at", { ascending: false })
+        .limit(15),
+    ]);
 
   const animals = (animalsRes.data ?? []) as Array<{
     id: string;
@@ -117,21 +252,22 @@ export async function runGlobalAiAudit(): Promise<{
     notes: string | null;
   }>;
 
+  const urgentThresholdDays = settings.critical_stock_days + 3;
   const urgentStock = dashboardData.stockRunway.filter(
-    item => item.daysRemaining <= 7
+    item => item.daysRemaining <= urgentThresholdDays
   );
 
-  // Підтягуємо найдешевших постачальників Prozorro для критичних/попереджувальних кормів
+  // Підбір постачальників із урахуванням області зоопарку
   const urgentItemIds = urgentStock.map(s => s.item.id);
-  const suppliersByItemId = new Map<
-    string,
-    Array<{
-      supplier_name: string | null;
-      supplier_region: string | null;
-      unit_price: number;
-      contract_date: string;
-    }>
-  >();
+  type SupplierRef = {
+    supplier_name: string | null;
+    supplier_region: string | null;
+    unit_price: number;
+    contract_date: string;
+  };
+
+  const localSuppliersByItem = new Map<string, SupplierRef[]>();
+  const otherRegionCheapestByItem = new Map<string, SupplierRef>();
 
   if (urgentItemIds.length > 0) {
     const { data: benchmarkRows } = await supabase
@@ -141,25 +277,45 @@ export async function runGlobalAiAudit(): Promise<{
       )
       .in("inventory_item_id", urgentItemIds)
       .order("unit_price", { ascending: true })
-      .limit(40);
+      .limit(200);
 
     for (const row of benchmarkRows ?? []) {
       const itemId = row.inventory_item_id as string;
-      const list = suppliersByItemId.get(itemId) ?? [];
-      if (list.length < 2) {
-        list.push({
-          supplier_name: row.supplier_name as string | null,
-          supplier_region: row.supplier_region as string | null,
-          unit_price: Number(row.unit_price),
-          contract_date: row.contract_date as string,
-        });
-        suppliersByItemId.set(itemId, list);
+      const supplier: SupplierRef = {
+        supplier_name: row.supplier_name as string | null,
+        supplier_region: row.supplier_region as string | null,
+        unit_price: Number(row.unit_price),
+        contract_date: row.contract_date as string,
+      };
+
+      if (isLocalRegion(supplier.supplier_region, settings.region)) {
+        const list = localSuppliersByItem.get(itemId) ?? [];
+        const duplicate = list.some(
+          s => s.supplier_name === supplier.supplier_name
+        );
+        if (!duplicate && list.length < 2) {
+          list.push(supplier);
+          localSuppliersByItem.set(itemId, list);
+        }
+      } else if (!otherRegionCheapestByItem.has(itemId)) {
+        otherRegionCheapestByItem.set(itemId, supplier);
       }
     }
   }
 
   const contextPayload = {
     generatedAt: new Date().toISOString().slice(0, 10),
+    zooLocation: {
+      zooName: settings.zoo_name,
+      region: settings.region,
+      city: settings.city,
+    },
+    thresholds: {
+      criticalStockDays: settings.critical_stock_days,
+      targetStockDays: settings.target_stock_days,
+      warningOverpayPercent: settings.warning_overpay_percent,
+      criticalOverpayPercent: settings.critical_overpay_percent,
+    },
     kpis: dashboardData.kpis,
     urgentStockItems: urgentStock.map(s => ({
       inventory_item_id: s.item.id,
@@ -170,9 +326,11 @@ export async function runGlobalAiAudit(): Promise<{
       daysRemaining: s.daysRemaining,
       severity: s.severity,
       marketAvgPriceUah: s.item.market_avg_price,
-      recommendedOrderQty14d: s.recommendedOrderQty,
+      recommendedOrderQty: s.recommendedOrderQty,
       estimatedOrderCostUah: s.estimatedOrderCost,
-      cheapestProzorroSuppliers: suppliersByItemId.get(s.item.id) ?? [],
+      localProzorroSuppliers: localSuppliersByItem.get(s.item.id) ?? [],
+      otherRegionCheapestSupplier:
+        otherRegionCheapestByItem.get(s.item.id) ?? null,
     })),
     pendingInvoices: dashboardData.pendingInvoices.map(inv => ({
       expense_id: inv.id,
@@ -217,7 +375,6 @@ export async function runGlobalAiAudit(): Promise<{
   const { audit, modelUsed } =
     await generateGlobalAuditWithGemini(contextPayload);
 
-  // Множини реальних UUID для безпечної валідації посилань від LLM
   const validAnimalIds = new Set(animals.map(a => a.id));
   const validInventoryIds = new Set(
     dashboardData.stockRunway.map(s => s.item.id)

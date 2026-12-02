@@ -33,7 +33,7 @@ export async function runGlobalAiAuditAction(): Promise<
     const result = await runGlobalAiAudit();
 
     revalidatePath("/dashboard");
-    revalidatePath("/dashboard/analytics");
+    revalidatePath("/dashboard/analytics", "layout");
 
     return { success: true, data: result };
   } catch (err) {
@@ -76,7 +76,7 @@ export async function updateRecommendationDecisionAction(
     );
 
     revalidatePath("/dashboard");
-    revalidatePath("/dashboard/analytics");
+    revalidatePath("/dashboard/analytics", "layout");
 
     return { success: true, data: null };
   } catch (err) {
