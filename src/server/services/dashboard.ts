@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { summarizeExpenseAudit } from "@/lib/price-audit";
+import { getSystemSettings } from "@/server/services/settings";
 import type { Expense, ExpenseCategory, InventoryItem } from "@/shared/schemas";
 
 export interface StockRunwayItem {
@@ -96,6 +97,7 @@ export async function getDashboardData(): Promise<DashboardData> {
   const thirtyDaysAgo = daysAgoIsoDate(30);
 
   const [
+    settings,
     animalsRes,
     inventoryRes,
     dietNormsRes,
@@ -105,6 +107,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     substitutesRes,
     latestSyncRes,
   ] = await Promise.all([
+    getSystemSettings(),
     supabase
       .from("animals")
       .select("id, name, species, status")
@@ -197,6 +200,7 @@ export async function getDashboardData(): Promise<DashboardData> {
 
   let projectedMonthlyFeedCost = 0;
   const stockRunway: StockRunwayItem[] = [];
+  const warningStockDays = settings.critical_stock_days + 3;
 
   for (const [itemId, dailyDemand] of dailyDemandByItemId.entries()) {
     const item = inventoryMap.get(itemId);
@@ -211,13 +215,17 @@ export async function getDashboardData(): Promise<DashboardData> {
       projectedMonthlyFeedCost += dailyDemand * 30 * marketPrice;
     }
 
-    // Рекомендоване замовлення, щоб вийти на 14-денний запас
-    const desired14Days = dailyDemand * 14;
+    // Рекомендоване замовлення, щоб вийти на цільовий запас із налаштувань
+    const desiredStock = dailyDemand * settings.target_stock_days;
     const recommendedOrderQty =
-      currentStock < desired14Days ? round(desired14Days - currentStock, 1) : 0;
+      currentStock < desiredStock ? round(desiredStock - currentStock, 1) : 0;
 
     const severity: StockRunwayItem["severity"] =
-      daysRemaining <= 4 ? "critical" : daysRemaining <= 7 ? "warning" : "ok";
+      daysRemaining <= settings.critical_stock_days
+        ? "critical"
+        : daysRemaining <= warningStockDays
+          ? "warning"
+          : "ok";
 
     stockRunway.push({
       item,
@@ -238,7 +246,11 @@ export async function getDashboardData(): Promise<DashboardData> {
   const pendingInvoices: PendingAuditInvoice[] = pendingExpenses.map(exp => {
     const summary = summarizeExpenseAudit(
       exp.expense_items ?? [],
-      inventoryMap
+      inventoryMap,
+      {
+        warningPercent: settings.warning_overpay_percent,
+        overpayPercent: settings.critical_overpay_percent,
+      }
     );
     return {
       id: exp.id,

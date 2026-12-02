@@ -7,6 +7,11 @@ export type PriceAuditStatus =
   | "below_market"
   | "no_data";
 
+export interface PriceAuditThresholds {
+  warningPercent?: number;
+  overpayPercent?: number;
+}
+
 export interface ItemPriceAudit {
   status: PriceAuditStatus;
   marketAvgPrice: number | null;
@@ -32,7 +37,8 @@ export function evaluateItemPrice(
   inventoryItem?: Pick<
     InventoryItem,
     "market_avg_price" | "market_min_price"
-  > | null
+  > | null,
+  thresholds?: PriceAuditThresholds
 ): ItemPriceAudit {
   const unitPrice = Number(unitPriceRaw);
   const quantity = Number(quantityRaw);
@@ -63,6 +69,11 @@ export function evaluateItemPrice(
     };
   }
 
+  const warningThreshold =
+    thresholds?.warningPercent ?? WARNING_THRESHOLD_PERCENT;
+  const overpayThreshold =
+    thresholds?.overpayPercent ?? OVERPAY_THRESHOLD_PERCENT;
+
   const diffPerUnit = Number((unitPrice - marketAvgPrice).toFixed(2));
   const diffPercent = Number(((diffPerUnit / marketAvgPrice) * 100).toFixed(1));
   const validQty = Number.isFinite(quantity) && quantity > 0 ? quantity : 0;
@@ -70,11 +81,11 @@ export function evaluateItemPrice(
     diffPerUnit > 0 ? Number((diffPerUnit * validQty).toFixed(2)) : 0;
 
   let status: PriceAuditStatus = "ok";
-  if (diffPercent > OVERPAY_THRESHOLD_PERCENT) {
+  if (diffPercent > overpayThreshold) {
     status = "overpay";
-  } else if (diffPercent > WARNING_THRESHOLD_PERCENT) {
+  } else if (diffPercent > warningThreshold) {
     status = "warning";
-  } else if (diffPercent < -WARNING_THRESHOLD_PERCENT) {
+  } else if (diffPercent < -warningThreshold) {
     status = "below_market";
   }
 
@@ -94,7 +105,8 @@ export function summarizeExpenseAudit(
     unit_price?: unknown;
     quantity?: unknown;
   }>,
-  inventoryMap: Map<string, InventoryItem>
+  inventoryMap: Map<string, InventoryItem>,
+  thresholds?: PriceAuditThresholds
 ): ExpenseAuditSummary {
   let auditedCount = 0;
   let overpayCount = 0;
@@ -104,7 +116,12 @@ export function summarizeExpenseAudit(
   for (const item of items) {
     if (!item.inventory_item_id) continue;
     const inv = inventoryMap.get(item.inventory_item_id);
-    const audit = evaluateItemPrice(item.unit_price, item.quantity, inv);
+    const audit = evaluateItemPrice(
+      item.unit_price,
+      item.quantity,
+      inv,
+      thresholds
+    );
 
     if (audit.status === "no_data") continue;
 
