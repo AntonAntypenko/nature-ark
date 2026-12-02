@@ -13,8 +13,9 @@ import {
 } from "@/components/ui/card";
 import { MarketDetailsDialog } from "@/app/dashboard/inventory/market-details-dialog";
 import { AnimalForm } from "../animal-form";
-import { AnimalCareAiPlaceholder } from "../animal-care-ai-placeholder";
 import type { AnimalStatus, FeedingStatus } from "@/shared/schemas";
+import { getAnimalAuditRuns } from "@/server/services/animal-ai";
+import { AnimalCareAiPanel } from "../animal-care-ai-panel";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -53,12 +54,15 @@ function formatUah(amount: number): string {
   })} ₴`;
 }
 
+export const maxDuration = 60;
+
 export default async function AnimalDetailPage({ params }: Props) {
   const { id } = await params;
 
-  const [profile, enclosures] = await Promise.all([
+  const [profile, enclosures, recentAudits] = await Promise.all([
     getAnimalProfile(id),
     getEnclosures(),
+    getAnimalAuditRuns(id, 5),
   ]);
 
   if (!profile) {
@@ -269,7 +273,12 @@ export default async function AnimalDetailPage({ params }: Props) {
             </CardContent>
           </Card>
 
-          <AnimalCareAiPlaceholder animalName={animal.name} />
+          <AnimalCareAiPanel
+            animalId={animal.id}
+            animalName={animal.name}
+            guidelines={animal.care_guidelines ?? null}
+            recentAudits={recentAudits}
+          />
         </div>
       </div>
     </div>
