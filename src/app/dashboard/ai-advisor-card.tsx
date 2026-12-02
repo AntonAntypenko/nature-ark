@@ -38,7 +38,7 @@ export function AiAdvisorCard({ summary }: Props) {
         setError(res.error);
         return;
       }
-      router.refresh();
+      router.push(`/dashboard/analytics/${res.data.run.id}`);
     });
   }
 
@@ -97,7 +97,7 @@ export function AiAdvisorCard({ summary }: Props) {
               {summary.topRecommendations.map(rec => (
                 <Link
                   key={rec.id}
-                  href="/dashboard/analytics"
+                  href={`/dashboard/analytics/${rec.run_id}`}
                   className="bg-background hover:bg-muted/50 block rounded-md border p-2.5 text-xs transition-colors"
                 >
                   <div className="flex items-start gap-2">

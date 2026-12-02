@@ -1,23 +1,18 @@
-import {
-  getAiRecommendations,
-  getLatestAuditRun,
-} from "@/server/services/ai-analytics";
-import { AnalyticsBoard } from "./analytics-board";
+import { getAuditRunsWithStats } from "@/server/services/ai-analytics";
+import { getSystemSettings } from "@/server/services/settings";
+import { RunsTable } from "./runs-table";
 
 export const maxDuration = 60;
 
 export default async function AnalyticsPage() {
-  const [latestRun, recommendations] = await Promise.all([
-    getLatestAuditRun("global"),
-    getAiRecommendations(100),
+  const [runs, settings] = await Promise.all([
+    getAuditRunsWithStats(30),
+    getSystemSettings(),
   ]);
 
   return (
     <div className="p-6">
-      <AnalyticsBoard
-        latestRun={latestRun}
-        initialRecommendations={recommendations}
-      />
+      <RunsTable runs={runs} currentRegion={settings.region} />
     </div>
   );
 }
