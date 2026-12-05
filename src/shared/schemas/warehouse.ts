@@ -13,7 +13,7 @@ const optionalText = z
   .max(1000)
   .nullable()
   .optional()
-  .transform(val => (val === "" ? null : (val ?? null)));
+  .transform(val => (val === "" ? null : val));
 
 export const warehouseFormSchema = z
   .object({
