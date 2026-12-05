@@ -33,6 +33,12 @@ interface Props {
 const SELECT_CLASS =
   "flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
+const parseNullableNumber = (value: unknown) => {
+  if (value === "" || value === null || value === undefined) return null;
+  const num = Number(value);
+  return Number.isNaN(num) ? null : num;
+};
+
 export function AnimalForm({ enclosures, animal }: Props) {
   const router = useRouter();
   const isEdit = Boolean(animal);
@@ -59,6 +65,7 @@ export function AnimalForm({ enclosures, animal }: Props) {
       status: animal?.status ?? "healthy",
       diet_type: animal?.diet_type ?? "carnivore",
       weight_kg: animal?.weight_kg ?? ("" as unknown as number),
+      bcs_score: animal?.bcs_score ?? null,
       daily_food_norm_kg:
         animal?.daily_food_norm_kg ?? ("" as unknown as number),
       estimated_daily_cost:
@@ -238,7 +245,7 @@ export function AnimalForm({ enclosures, animal }: Props) {
           </div>
 
           {/* Кількісні показники */}
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="space-y-1.5">
               <Label htmlFor="weight_kg">Вага (кг) *</Label>
               <Input
@@ -284,6 +291,24 @@ export function AnimalForm({ enclosures, animal }: Props) {
               {errors.estimated_daily_cost && (
                 <p className="text-xs text-red-600">
                   {errors.estimated_daily_cost.message}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="bcs_score">Індекс вгодованості BCS (1–10)</Label>
+              <Input
+                id="bcs_score"
+                type="number"
+                min={1}
+                max={10}
+                step={1}
+                placeholder="5 — норма"
+                {...register("bcs_score", { setValueAs: parseNullableNumber })}
+              />
+              {errors.bcs_score && (
+                <p className="text-xs text-red-600">
+                  {errors.bcs_score.message}
                 </p>
               )}
             </div>

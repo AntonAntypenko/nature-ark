@@ -40,6 +40,13 @@ export const animalFormSchema = z.object({
   enclosure_id: optionalUuid,
   status: animalStatusSchema,
   weight_kg: z.coerce.number().positive("Вага має бути більшою за 0"),
+  bcs_score: z
+    .number()
+    .int("Індекс BCS має бути цілим числом")
+    .min(1, "Мінімум 1")
+    .max(10, "Максимум 10")
+    .nullable()
+    .optional(),
   diet_type: dietCategorySchema,
   daily_food_norm_kg: z.coerce
     .number()

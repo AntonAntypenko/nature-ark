@@ -194,6 +194,29 @@ export default async function AnimalDetailPage({ params }: Props) {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
+                {dietSummary.dailyDmiKg > 0 && (
+                  <div className="bg-muted/20 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs">
+                    <div>
+                      <span className="text-muted-foreground">
+                        Суха речовина (DMI):{" "}
+                      </span>
+                      <strong className="text-foreground">
+                        {dietSummary.dailyDmiKg} кг/добу
+                      </strong>
+                      {dietSummary.dmiPercentOfBodyWeight !== null && (
+                        <span className="text-muted-foreground">
+                          {" "}
+                          ({dietSummary.dmiPercentOfBodyWeight}% маси тіла)
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-muted-foreground">
+                      Фізична маса: {dietSummary.dailyPhysicalKg} кг
+                      {animal.bcs_score ? ` · BCS: ${animal.bcs_score}/10` : ""}
+                    </div>
+                  </div>
+                )}
+
                 <div className="bg-muted/30 rounded-md border p-3">
                   <div className="text-muted-foreground text-xs">
                     За Prozorro / день

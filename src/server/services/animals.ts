@@ -7,6 +7,7 @@ export interface AnimalDietItemDetail {
   notes: string | null;
   inventory_item: InventoryItem;
   dailyMarketCost: number | null;
+  dailyDmiKg: number | null;
 }
 
 export interface AnimalFeedingLogItem {
@@ -30,6 +31,9 @@ export interface AnimalProfile {
     pricedItemsCount: number;
     dailyMarketCost: number;
     monthlyMarketCost: number;
+    dailyPhysicalKg: number;
+    dailyDmiKg: number;
+    dmiPercentOfBodyWeight: number | null;
   };
 }
 
@@ -106,6 +110,8 @@ export async function getAnimalProfile(
 
   let pricedItemsCount = 0;
   let dailyMarketCost = 0;
+  let dailyPhysicalKg = 0;
+  let dailyDmiKg = 0;
 
   const dietItems: AnimalDietItemDetail[] = [];
 
@@ -128,14 +134,29 @@ export async function getAnimalProfile(
       dailyMarketCost += itemDailyCost;
     }
 
+    const dmPercent = Number(row.inventory_items.dry_matter_percent ?? 85);
+    const itemDmiKg =
+      row.inventory_items.unit === "kg"
+        ? round(qty * (dmPercent / 100), 3)
+        : null;
+
+    if (itemDmiKg !== null) {
+      dailyPhysicalKg += qty;
+      dailyDmiKg += itemDmiKg;
+    }
+
     dietItems.push({
       id: row.id,
       daily_norm_quantity: qty,
       notes: row.notes,
       inventory_item: row.inventory_items,
       dailyMarketCost: itemDailyCost,
+      dailyDmiKg: itemDmiKg,
     });
   }
+
+  const weightKg = Number(animal.weight_kg);
+  const roundedDmiKg = round(dailyDmiKg, 2);
 
   return {
     animal: animal as Animal,
@@ -147,6 +168,12 @@ export async function getAnimalProfile(
       pricedItemsCount,
       dailyMarketCost: round(dailyMarketCost, 2),
       monthlyMarketCost: round(dailyMarketCost * 30, 2),
+      dailyPhysicalKg: round(dailyPhysicalKg, 2),
+      dailyDmiKg: roundedDmiKg,
+      dmiPercentOfBodyWeight:
+        weightKg > 0 && roundedDmiKg > 0
+          ? round((roundedDmiKg / weightKg) * 100, 2)
+          : null,
     },
   };
 }
