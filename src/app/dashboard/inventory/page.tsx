@@ -5,13 +5,15 @@ import { InventoryEditDialog } from "./inventory-edit-dialog";
 import { MarketSyncButton } from "./market-sync-button";
 import { MarketDetailsDialog } from "./market-details-dialog";
 import { CreateInventoryModal } from "@/components/modals/create-inventory-modal";
+import { getWarehouses } from "@/server/services/warehouses";
 
 export const maxDuration = 60;
 
 export default async function Page() {
-  const [items, latestSyncLog] = await Promise.all([
+  const [items, latestSyncLog, warehouses] = await Promise.all([
     getInventoryItems(),
     getLatestMarketSyncLog(),
+    getWarehouses(),
   ]);
 
   return (
@@ -54,7 +56,7 @@ export default async function Page() {
               </td>
               <td className="border p-3">
                 <div className="flex items-center gap-4">
-                  <InventoryEditDialog item={item} />
+                  <InventoryEditDialog item={item} warehouses={warehouses} />
                   <form
                     action={async () => {
                       "use server";

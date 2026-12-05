@@ -42,7 +42,7 @@ export async function updateInventoryAction(
     throw new Error(error.message);
   }
 
-  revalidatePath("/dashboard/inventory");
+  revalidatePath("/dashboard/warehouses", "layout");
 }
 
 export async function deleteInventoryAction(id: string) {
