@@ -9,3 +9,4 @@ export * from "./diet";
 export * from "./feeding";
 export * from "./market";
 export * from "./settings";
+export * from "./warehouse";
