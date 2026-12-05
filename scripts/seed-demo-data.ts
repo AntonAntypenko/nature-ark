@@ -68,6 +68,10 @@ const FALLBACK_PRICES: Record<string, number> = {
   "Вакцина комплексна ветеринарна": 420,
   "Тирса для підстилки": 6,
   "Електроенергія (обігрів вольєрів)": 7.8,
+  "Оселедець / скумбрія морожена": 135,
+  "Сіно люцернове": 13,
+  "Зелень листова (салат / шпинат)": 120,
+  "Огірки свіжі": 65,
 };
 
 // Цільовий залишок у днях споживання (для реалістичних алертів на дашборді)
@@ -306,7 +310,11 @@ async function main() {
           quantity: qtyShare("Курятина (тушка)", 0.55),
           priceMultiplier: 0.96,
         },
-        { itemName: "Конина", quantity: 45, priceMultiplier: 0.99 },
+        {
+          itemName: "Конина",
+          quantity: qtyShare("Конина", 1.0),
+          priceMultiplier: 0.99,
+        },
       ],
     },
     {
@@ -351,6 +359,11 @@ async function main() {
           itemName: "Риба морожена дрібна (мойва / салака)",
           quantity: qtyShare("Риба морожена дрібна (мойва / салака)", 0.55),
           priceMultiplier: 1.0,
+        },
+        {
+          itemName: "Оселедець / скумбрія морожена",
+          quantity: qtyShare("Оселедець / скумбрія морожена", 0.55),
+          priceMultiplier: 0.98,
         },
       ],
     },
@@ -443,6 +456,16 @@ async function main() {
           quantity: qtyShare("Яблука свіжі", 0.45),
           priceMultiplier: 0.99,
         },
+        {
+          itemName: "Зелень листова (салат / шпинат)",
+          quantity: qtyShare("Зелень листова (салат / шпинат)", 1.0),
+          priceMultiplier: 1.01,
+        },
+        {
+          itemName: "Огірки свіжі",
+          quantity: qtyShare("Огірки свіжі", 1.0),
+          priceMultiplier: 0.97,
+        },
       ],
     },
     {
@@ -494,6 +517,11 @@ async function main() {
           priceMultiplier: 1.01,
         },
         { itemName: "Пшениця фуражна", quantity: 120, priceMultiplier: 0.98 },
+        {
+          itemName: "Сіно люцернове",
+          quantity: qtyShare("Сіно люцернове", 1.0),
+          priceMultiplier: 0.99,
+        },
       ],
     },
     {
@@ -569,7 +597,7 @@ async function main() {
           itemName: "Тирса для підстилки",
           quantity: 450,
           priceMultiplier: 1.0,
-          enclosureName: "Копитна долина «Карпатський луг»",
+          enclosureName: "Слоновник «Азійський простір»",
         },
       ],
     },
