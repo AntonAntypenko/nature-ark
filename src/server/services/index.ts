@@ -7,3 +7,4 @@ export * from "./market";
 export * from "./dashboard";
 export * from "./diets";
 export * from "./inventory";
+export * from "./warehouses";
