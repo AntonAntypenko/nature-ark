@@ -40,6 +40,7 @@ const data = {
       title: "Управління зоопарком",
       url: "/dashboard/animals",
       icon: PawPrint,
+      isActive: true,
       items: [
         {
           title: "Каталог тварин",
@@ -56,28 +57,38 @@ const data = {
       ],
     },
     {
-      title: "Фінанси та ШІ",
-      url: "/dashboard/expenses",
-      icon: ReceiptText,
+      title: "Склад та запаси",
+      url: "/dashboard/inventory",
+      icon: Package,
+      isActive: true,
       items: [
         {
-          title: "Витрати",
-          url: "/dashboard/expenses",
+          title: "Облік запасів та ціни",
+          url: "/dashboard/inventory",
         },
         {
-          title: "Прогнозування бюджету",
-          url: "/dashboard/analytics",
+          title: "Склади та зони зберігання",
+          url: "/dashboard/warehouses",
         },
       ],
     },
     {
-      title: "Склад",
-      url: "/dashboard/inventory",
-      icon: Package,
+      title: "Фінанси та ШІ",
+      url: "/dashboard/expenses",
+      icon: ReceiptText,
+      isActive: true,
       items: [
         {
-          title: "Облік запасів",
-          url: "/dashboard/inventory",
+          title: "Витрати та накладні",
+          url: "/dashboard/expenses",
+        },
+        {
+          title: "Прогнозування бюджету",
+          url: "/dashboard/forecast",
+        },
+        {
+          title: "ШІ-аналітика та аудит",
+          url: "/dashboard/analytics",
         },
       ],
     },
@@ -85,6 +96,7 @@ const data = {
       title: "Система",
       url: "/dashboard/settings",
       icon: Settings2,
+      isActive: true,
       items: [
         /*{
           title: "Користувачі та ролі",
