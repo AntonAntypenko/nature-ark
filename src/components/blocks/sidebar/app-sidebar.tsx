@@ -25,73 +25,73 @@ import {
 
 const data = {
   user: {
-    name: "System Admin",
+    name: "Системний адміністратор",
     email: "admin@natureark.zoo",
     avatar: "",
   },
   navMain: [
     {
-      title: "Overview",
+      title: "Огляд",
       url: "/dashboard",
       icon: LayoutDashboard,
       isActive: true,
     },
     {
-      title: "Zoo Management",
+      title: "Управління зоопарком",
       url: "/dashboard/animals",
       icon: PawPrint,
       items: [
         {
-          title: "Animals Catalog",
+          title: "Каталог тварин",
           url: "/dashboard/animals",
         },
         {
-          title: "Enclosures & Sectors",
+          title: "Вольєри та сектори",
           url: "/dashboard/enclosures",
         },
         {
-          title: "Diet Norms",
+          title: "Норми харчування",
           url: "/dashboard/diets",
         },
       ],
     },
     {
-      title: "Finance & AI",
+      title: "Фінанси та ШІ",
       url: "/dashboard/expenses",
       icon: ReceiptText,
       items: [
         {
-          title: "Expenses & AI OCR",
+          title: "Витрати",
           url: "/dashboard/expenses",
         },
         {
-          title: "AI Budget Forecast",
+          title: "Прогнозування бюджету",
           url: "/dashboard/analytics",
         },
       ],
     },
     {
-      title: "Warehouse",
+      title: "Склад",
       url: "/dashboard/inventory",
       icon: Package,
       items: [
         {
-          title: "Inventory",
+          title: "Облік запасів",
           url: "/dashboard/inventory",
         },
       ],
     },
     {
-      title: "System",
+      title: "Система",
       url: "/dashboard/settings",
       icon: Settings2,
       items: [
-        {
-          title: "Users & Roles",
+        /*{
+          title: "Користувачі та ролі",
           url: "/dashboard/users",
-        },
+        },*/
         {
-          title: "Settings",
+          title: "Налаштування",
           url: "/dashboard/settings",
         },
       ],
