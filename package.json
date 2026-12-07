@@ -14,6 +14,7 @@
     "sb:list": "npx supabase migration list --local",
     "set-admin": "ts-node scripts/set-admin.ts",
     "set-demo-data": "ts-node scripts/seed-demo-data.ts",
+    "set-historical-benchmarks": "ts-node scripts/seed-historical-benchmarks.ts",
     "sb:setup": "npm run sb:reset && npm run set-admin && npm run set-demo-data"
   },
   "dependencies": {
