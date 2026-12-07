@@ -37,6 +37,7 @@
     "ai": "^7.0.118",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "cn": "^0.5.2",
     "dotenv": "^17.2.3",
     "lucide-react": "^0.516.0",
     "motion": "^12.26.2",
@@ -46,6 +47,7 @@
     "react-dom": "^19.0.0",
     "react-hook-form": "^7.68.0",
     "react-redux": "^9.2.0",
+    "recharts": "^3.8.0",
     "tailwind-merge": "^3.4.0",
     "zod": "^3.25.76"
   },
