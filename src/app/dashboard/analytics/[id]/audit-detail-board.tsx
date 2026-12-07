@@ -6,9 +6,16 @@ import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   FileText,
   Package,
   PawPrint,
+  Scale,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
 import { updateRecommendationDecisionAction } from "@/server/actions/ai-analytics";
@@ -79,6 +86,7 @@ export function AuditDetailBoard({ run, recommendations }: Props) {
   const router = useRouter();
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [error, setError] = useState<string | null>(null);
+  const [showValidationDetails, setShowValidationDetails] = useState(false);
 
   const [drafts, setDrafts] = useState<
     Record<string, { status: AiRecommendationStatus; note: string }>
@@ -137,6 +145,8 @@ export function AuditDetailBoard({ run, recommendations }: Props) {
     setSavedId(rec.id);
     router.refresh();
   }
+
+  const vr = run.validation_report ?? null;
 
   return (
     <div className="space-y-6">
@@ -199,6 +209,123 @@ export function AuditDetailBoard({ run, recommendations }: Props) {
         </CardContent>
       </Card>
 
+      {/* Картка верифікації жорстких обмежень (Рівень 3) */}
+      {vr && (
+        <Card
+          className={
+            vr.passed
+              ? "border-emerald-200 bg-emerald-50/30"
+              : "border-amber-200 bg-amber-50/30"
+          }
+        >
+          <CardHeader className="pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                {vr.passed ? (
+                  <ShieldCheck className="h-4 w-4 text-emerald-700" />
+                ) : (
+                  <ShieldAlert className="h-4 w-4 text-amber-700" />
+                )}
+                <CardTitle className="text-sm font-semibold">
+                  Верифікація жорстких обмежень (Рівень 3)
+                </CardTitle>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {vr.passed && !vr.autoCorrected && (
+                  <span className="rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-0.5 font-medium text-emerald-800">
+                    Підтверджено з 1-ї спроби
+                  </span>
+                )}
+                {vr.passed && vr.autoCorrected && (
+                  <span className="rounded-full border border-emerald-200 bg-emerald-100 px-2.5 py-0.5 font-medium text-emerald-800">
+                    Автокориговано та підтверджено ({vr.attempts} спроби)
+                  </span>
+                )}
+                {!vr.passed && (
+                  <span className="rounded-full border border-amber-200 bg-amber-100 px-2.5 py-0.5 font-medium text-amber-800">
+                    Застосовано детерміновані ліміти ({vr.attempts} спроби)
+                  </span>
+                )}
+
+                {(vr.initialViolations.length > 0 ||
+                  vr.clampedAdjustments.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => setShowValidationDetails(prev => !prev)}
+                    className="bg-background text-foreground hover:bg-muted inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs font-medium"
+                  >
+                    {showValidationDetails ? (
+                      <>
+                        Сховати журнал
+                        <ChevronUp className="h-3.5 w-3.5" />
+                      </>
+                    ) : (
+                      <>
+                        Журнал перевірки ({vr.initialViolations.length})
+                        <ChevronDown className="h-3.5 w-3.5" />
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+            </div>
+          </CardHeader>
+
+          <CardContent className="space-y-3 text-xs">
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {vr.checksPerformed.map((check, idx) => (
+                <div
+                  key={idx}
+                  className="text-muted-foreground flex items-center gap-1.5"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  <span>{check}</span>
+                </div>
+              ))}
+            </div>
+
+            {showValidationDetails &&
+              (vr.initialViolations.length > 0 ||
+                vr.clampedAdjustments.length > 0) && (
+                <div className="space-y-2 border-t pt-2.5">
+                  {vr.initialViolations.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-foreground font-semibold">
+                        Виявлено під час первинної перевірки (автоматично
+                        передано на корекцію):
+                      </div>
+                      <ul className="text-muted-foreground list-disc space-y-1 pl-4">
+                        {vr.initialViolations.map((v, idx) => (
+                          <li key={idx}>
+                            <span className="text-foreground font-mono text-[11px] font-semibold">
+                              [{v.code}]
+                            </span>{" "}
+                            {v.message}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {vr.clampedAdjustments.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="font-semibold text-amber-900">
+                        Примусові детерміновані обмежувачі:
+                      </div>
+                      <ul className="list-disc space-y-1 pl-4 text-amber-800">
+                        {vr.clampedAdjustments.map((adj, idx) => (
+                          <li key={idx}>{adj}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+          </CardContent>
+        </Card>
+      )}
+
       <div className="flex flex-wrap gap-1.5">
         {(
           [
@@ -255,6 +382,16 @@ export function AuditDetailBoard({ run, recommendations }: Props) {
               draft.note !== (rec.decision_note ?? "");
             const isSaving = savingId === rec.id;
 
+            const hasRecommendedQty =
+              rec.recommended_quantity !== null &&
+              rec.recommended_quantity !== undefined &&
+              Number(rec.recommended_quantity) > 0;
+
+            const hasTransitionDays =
+              rec.planned_transition_days !== null &&
+              rec.planned_transition_days !== undefined &&
+              Number(rec.planned_transition_days) > 0;
+
             return (
               <Card key={rec.id}>
                 <CardContent className="grid gap-4 p-5 lg:grid-cols-3">
@@ -275,6 +412,22 @@ export function AuditDetailBoard({ run, recommendations }: Props) {
                             {formatUah(Number(rec.potential_impact_uah))}
                           </span>
                         )}
+                      {hasRecommendedQty && (
+                        <span className="inline-flex items-center gap-1 rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-800">
+                          <Scale className="h-3 w-3" />
+                          Обсяг: {Number(rec.recommended_quantity)}{" "}
+                          {rec.inventory_items?.unit ?? "од."}
+                        </span>
+                      )}
+                      {hasTransitionDays && (
+                        <span className="inline-flex items-center gap-1 rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+                          <Clock className="h-3 w-3" />
+                          Перехід D_адапт: {Number(
+                            rec.planned_transition_days
+                          )}{" "}
+                          дн.
+                        </span>
+                      )}
                     </div>
 
                     <h3 className="text-base font-semibold">{rec.title}</h3>

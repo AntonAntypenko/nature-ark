@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Loader2, MapPin, Sparkles } from "lucide-react";
@@ -20,8 +20,16 @@ function formatUah(amount: number): string {
 
 export function RunsTable({ runs, currentRegion }: Props) {
   const router = useRouter();
+  const isMountedRef = useRef(true);
   const [isGenerating, startGenerate] = useTransition();
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const totalUnreviewed = runs.reduce((sum, r) => sum + r.stats.newCount, 0);
 
@@ -29,6 +37,8 @@ export function RunsTable({ runs, currentRegion }: Props) {
     setError(null);
     startGenerate(async () => {
       const res = await runGlobalAiAuditAction();
+      if (!isMountedRef.current) return;
+
       if (!res.success) {
         setError(res.error);
         return;
@@ -125,14 +135,31 @@ export function RunsTable({ runs, currentRegion }: Props) {
                       </td>
 
                       <td className="p-3 whitespace-nowrap">
-                        {run.scope === "animal" && run.animals ? (
-                          <span className="inline-flex rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">
-                            Тварина: {run.animals.name}
-                          </span>
-                        ) : (
-                          <span className="bg-muted text-foreground inline-flex rounded px-2 py-0.5 text-xs font-medium">
-                            Загальний аудит
-                          </span>
+                        <div>
+                          {run.scope === "animal" && run.animals ? (
+                            <span className="inline-flex rounded bg-blue-100 px-2 py-0.5 text-xs font-medium text-blue-800">
+                              Тварина: {run.animals.name}
+                            </span>
+                          ) : (
+                            <span className="bg-muted text-foreground inline-flex rounded px-2 py-0.5 text-xs font-medium">
+                              Загальний аудит
+                            </span>
+                          )}
+                        </div>
+                        {run.validation_report && (
+                          <div className="mt-1">
+                            <span
+                              className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                run.validation_report.autoCorrected
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-emerald-100 text-emerald-800"
+                              }`}
+                            >
+                              {run.validation_report.autoCorrected
+                                ? "Рівень 3: автокорекція"
+                                : "Рівень 3: перевірено"}
+                            </span>
+                          </div>
                         )}
                       </td>
 
