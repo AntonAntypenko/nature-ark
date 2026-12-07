@@ -7,6 +7,7 @@ export * from "./expense";
 export * from "./ai-receipt";
 export * from "./diet";
 export * from "./feeding";
+export * from "./forecast";
 export * from "./market";
 export * from "./settings";
 export * from "./warehouse";

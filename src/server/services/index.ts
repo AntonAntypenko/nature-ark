@@ -2,6 +2,7 @@ export * from "./ai-analytics";
 export * from "./animal-ai";
 export * from "./animals";
 export * from "./expenses";
+export * from "./forecasting";
 export * from "./enclosures";
 export * from "./market";
 export * from "./dashboard";

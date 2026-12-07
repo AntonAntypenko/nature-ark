@@ -1,14 +1,26 @@
 import { createClient } from "@/lib/supabase/server";
+import { getWarehousesWithUsage } from "@/server/services/warehouses";
 import {
   extractCareGuidelinesWithGemini,
   generateAnimalAuditWithGemini,
 } from "@/server/services/ai/animal-advisor";
+import {
+  applyDeterministicSafetyClamps,
+  formatCorrectionPrompt,
+  validateAiAuditPlan,
+  type HardConstraintsContext,
+  type ValidatorAnimalConstraint,
+  type ValidatorItemConstraint,
+  type ValidatorSubstituteRule,
+  type ValidatorWarehouseConstraint,
+} from "@/server/services/ai/hard-constraints-validator";
 import type {
   AiAuditRun,
   AiRecommendation,
   AnimalCareGuidelines,
   FeedingStatus,
   InventoryItem,
+  ValidationReport,
 } from "@/shared/schemas";
 
 function round(val: number, decimals = 2): number {
@@ -123,6 +135,7 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
     feedingsRes,
     substitutesRes,
     inventoryRes,
+    warehouses,
     priorDecisionsRes,
   ] = await Promise.all([
     supabase
@@ -148,7 +161,10 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
       ),
     supabase
       .from("inventory_items")
-      .select("id, name, unit, current_stock, market_avg_price"),
+      .select(
+        "id, name, unit, current_stock, market_avg_price, warehouse_id, density_kg_m3, shelf_life_days"
+      ),
+    getWarehousesWithUsage(),
     supabase
       .from("ai_recommendations")
       .select("title, status, decision_note, category, decided_at")
@@ -186,11 +202,19 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
   const inventoryList = (inventoryRes.data ?? []) as Array<
     Pick<
       InventoryItem,
-      "id" | "name" | "unit" | "current_stock" | "market_avg_price"
+      | "id"
+      | "name"
+      | "unit"
+      | "current_stock"
+      | "market_avg_price"
+      | "warehouse_id"
+      | "density_kg_m3"
+      | "shelf_life_days"
     >
   >;
 
   const inventoryMap = new Map(inventoryList.map(i => [i.id, i]));
+  const warehouseMap = new Map(warehouses.map(w => [w.id, w]));
 
   // 1. Агрегуємо фактичні годування за 30 днів по кожному корму (план vs факт)
   const logsByItem = new Map<
@@ -235,6 +259,7 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
   let dailyPhysicalFeedKg = 0;
   let dailyDmiKg = 0;
   const dietItemIds = new Set<string>();
+  const dailyDemandByItemForAnimal = new Map<string, number>();
 
   const dietNormsSummary = dietRows
     .filter(r => r.inventory_items !== null)
@@ -243,6 +268,8 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
       dietItemIds.add(inv.id);
 
       const dailyNorm = Number(row.daily_norm_quantity);
+      dailyDemandByItemForAnimal.set(inv.id, dailyNorm);
+
       const marketPrice =
         inv.market_avg_price !== null ? Number(inv.market_avg_price) : null;
       const dailyCost =
@@ -301,6 +328,8 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
 
   // 2. Безпечні замінники саме для кормів із раціону цієї тварини
   const safeSubstitutes = [];
+  const validatorSubstituteRules: ValidatorSubstituteRule[] = [];
+
   for (const sub of allSubstitutes) {
     if (!dietItemIds.has(sub.primary_item_id)) continue;
 
@@ -311,6 +340,21 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
     );
 
     if (!primary || !substitute || !dietEntry) continue;
+
+    const transitionDays = Number(sub.transition_days ?? 14);
+    const primaryDaysRemaining =
+      dietEntry.dailyNormQty > 0
+        ? round(Number(primary.current_stock) / dietEntry.dailyNormQty, 1)
+        : 0;
+
+    validatorSubstituteRules.push({
+      primaryItemId: primary.id,
+      primaryName: primary.name,
+      substituteItemId: substitute.id,
+      substituteName: substitute.name,
+      transitionDays,
+      primaryDaysRemaining,
+    });
 
     const primaryPrice =
       primary.market_avg_price !== null
@@ -333,10 +377,11 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
     if (monthlySavings > 0) {
       safeSubstitutes.push({
         primaryItemId: primary.id,
+        substituteItemId: substitute.id,
         primaryName: primary.name,
         substituteName: substitute.name,
         conversionRatio: ratio,
-        transitionDays: Number(sub.transition_days ?? 14),
+        transitionDays,
         primaryPriceUah: primaryPrice,
         effectiveSubstitutePriceUah: effectiveSubPrice,
         estimatedMonthlySavingsForThisAnimalUah: monthlySavings,
@@ -381,8 +426,119 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
     previousHumanDecisions: priorDecisionsRes.data ?? [],
   };
 
-  const { audit, modelUsed } =
+  // Контекст обмежень Рівня 3 для перевірки біологічної безпеки й складів
+  const itemsById = new Map<string, ValidatorItemConstraint>();
+  for (const inv of inventoryList) {
+    const wh = inv.warehouse_id ? warehouseMap.get(inv.warehouse_id) : null;
+    const density =
+      Number(inv.density_kg_m3) > 0 ? Number(inv.density_kg_m3) : 500;
+    const dailyDemand = dailyDemandByItemForAnimal.get(inv.id) ?? 0;
+    const daysRemaining =
+      dailyDemand > 0 ? round(Number(inv.current_stock) / dailyDemand, 1) : 0;
+
+    itemsById.set(inv.id, {
+      id: inv.id,
+      name: inv.name,
+      unit: inv.unit,
+      currentStock: Number(inv.current_stock),
+      dailyDemand,
+      daysRemaining,
+      densityKgM3: density,
+      shelfLifeDays: inv.shelf_life_days ?? null,
+      warehouseId: wh?.id ?? null,
+      warehouseName: wh?.name ?? null,
+      warehouseFreeVolumeM3: wh?.freeVolumeM3 ?? null,
+      maxExtraQtyByWarehouse: wh ? Math.floor(wh.freeVolumeM3 * density) : null,
+      maxQtyByShelfLife:
+        inv.shelf_life_days && dailyDemand > 0
+          ? Math.max(
+              0,
+              Math.floor(
+                dailyDemand * inv.shelf_life_days - Number(inv.current_stock)
+              )
+            )
+          : null,
+      marketAvgPrice:
+        inv.market_avg_price !== null ? Number(inv.market_avg_price) : null,
+    });
+  }
+
+  const warehousesById = new Map<string, ValidatorWarehouseConstraint>(
+    warehouses.map(w => [
+      w.id,
+      {
+        id: w.id,
+        name: w.name,
+        freeVolumeM3: w.freeVolumeM3,
+        capacityM3: w.capacity_m3,
+      },
+    ])
+  );
+
+  const careGuidelines = animal.care_guidelines as AnimalCareGuidelines | null;
+  const animalsById = new Map<string, ValidatorAnimalConstraint>([
+    [
+      animal.id as string,
+      {
+        id: animal.id as string,
+        name: animal.name as string,
+        forbiddenFoods: careGuidelines?.forbidden_foods ?? [],
+      },
+    ],
+  ]);
+
+  const constraintsCtx: HardConstraintsContext = {
+    itemsById,
+    warehousesById,
+    substituteRules: validatorSubstituteRules,
+    animalsById,
+    maxAnnualFeedBudgetUah:
+      dailyProzorroCost > 0 ? round(dailyProzorroCost * 365, 2) : undefined,
+  };
+
+  // Рівень 2 (генерація) + Рівень 3 (валідація й автоматичний цикл коригування)
+  let { audit, modelUsed } =
     await generateAnimalAuditWithGemini(contextPayload);
+  let attempts = 1;
+
+  const initialValidation = validateAiAuditPlan(audit, constraintsCtx);
+  let finalValidation = initialValidation;
+  let autoCorrected = false;
+  let clampedAdjustments: string[] = [];
+
+  if (!initialValidation.passed) {
+    const correctionPrompt = formatCorrectionPrompt(
+      initialValidation.allViolations
+    );
+    const retryRes = await generateAnimalAuditWithGemini(contextPayload, {
+      previousAudit: audit,
+      correctionPrompt,
+    });
+    audit = retryRes.audit;
+    modelUsed = retryRes.modelUsed;
+    attempts = 2;
+    autoCorrected = true;
+
+    finalValidation = validateAiAuditPlan(audit, constraintsCtx);
+
+    if (!finalValidation.passed) {
+      const clamped = applyDeterministicSafetyClamps(audit, constraintsCtx);
+      audit = clamped.sanitizedAudit;
+      clampedAdjustments = clamped.clampedAdjustments;
+      finalValidation = validateAiAuditPlan(audit, constraintsCtx);
+    }
+  }
+
+  const validationReport: ValidationReport = {
+    passed: finalValidation.passed,
+    attempts,
+    autoCorrected,
+    checksPerformed: finalValidation.checksPerformed,
+    initialViolations: initialValidation.allViolations,
+    remainingViolations: finalValidation.allViolations,
+    clampedAdjustments,
+    validatedAt: new Date().toISOString(),
+  };
 
   const validInventoryIds = new Set(inventoryList.map(i => i.id));
 
@@ -395,6 +551,7 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
       executive_summary: audit.executive_summary,
       estimated_savings_uah: Number(audit.estimated_savings_uah.toFixed(2)),
       recommendations_count: audit.recommendations.length,
+      validation_report: validationReport,
     })
     .select("*")
     .single();
@@ -415,6 +572,18 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
       typeof rec.potential_impact_uah === "number" &&
       Number.isFinite(rec.potential_impact_uah)
         ? Number(rec.potential_impact_uah.toFixed(2))
+        : null,
+    recommended_quantity:
+      typeof rec.recommended_quantity === "number" &&
+      Number.isFinite(rec.recommended_quantity) &&
+      rec.recommended_quantity >= 0
+        ? Number(rec.recommended_quantity.toFixed(2))
+        : null,
+    planned_transition_days:
+      typeof rec.planned_transition_days === "number" &&
+      Number.isInteger(rec.planned_transition_days) &&
+      rec.planned_transition_days >= 0
+        ? rec.planned_transition_days
         : null,
     animal_id: animalId,
     inventory_item_id:

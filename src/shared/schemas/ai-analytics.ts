@@ -24,6 +24,36 @@ export const aiRecommendationStatusSchema = z.enum([
   "resolved",
 ]);
 
+export type ConstraintViolationCode =
+  | "WAREHOUSE_CAPACITY_EXCEEDED"
+  | "CUMULATIVE_WAREHOUSE_CAPACITY_EXCEEDED"
+  | "SHELF_LIFE_EXCEEDED"
+  | "UNAUTHORIZED_SUBSTITUTION"
+  | "TRANSITION_BUFFER_TOO_SHORT"
+  | "MISSING_BRIDGE_ORDER_WARNING"
+  | "FORBIDDEN_FOOD_RECOMMENDED"
+  | "UNREALISTIC_SAVINGS_ESTIMATE";
+
+export interface ConstraintViolation {
+  recommendationIndex: number;
+  recommendationTitle: string;
+  code: ConstraintViolationCode;
+  severity: "hard" | "warning";
+  message: string;
+  suggestedFix: string;
+}
+
+export interface ValidationReport {
+  passed: boolean;
+  attempts: number;
+  autoCorrected: boolean;
+  checksPerformed: string[];
+  initialViolations: ConstraintViolation[];
+  remainingViolations: ConstraintViolation[];
+  clampedAdjustments: string[];
+  validatedAt: string;
+}
+
 export const aiGeneratedRecommendationSchema = z.object({
   priority: aiRecommendationPrioritySchema.describe(
     "Urgency level: critical (immediate action within 1-3 days), high (this week), medium (optimization)"
@@ -47,6 +77,27 @@ export const aiGeneratedRecommendationSchema = z.object({
     .nullable()
     .describe(
       "Estimated financial savings or prevented overpayment in UAH if applicable, otherwise null"
+    ),
+  recommended_quantity: z
+    .number()
+    .nonnegative()
+    .nullable()
+    .describe(
+      "For procurement recommendations: exact numeric quantity to order in the item's base unit (null if not applicable)"
+    ),
+  proposed_substitute_item_id: z
+    .string()
+    .nullable()
+    .describe(
+      "For substitution recommendations: exact UUID of the substitute inventory item from the provided list (null otherwise)"
+    ),
+  planned_transition_days: z
+    .number()
+    .int()
+    .nonnegative()
+    .nullable()
+    .describe(
+      "For substitution recommendations: proposed gradual adaptation period in days (null if not applicable)"
     ),
   animal_id: z
     .string()
@@ -119,6 +170,7 @@ export type AiAuditRun = {
   executive_summary: string;
   estimated_savings_uah: number;
   recommendations_count: number;
+  validation_report?: ValidationReport | null;
   created_at: string;
 };
 
@@ -132,6 +184,8 @@ export type AiRecommendation = {
   explanation: string;
   action_step: string;
   potential_impact_uah: number | null;
+  recommended_quantity?: number | null;
+  planned_transition_days?: number | null;
   animal_id: string | null;
   inventory_item_id: string | null;
   expense_id: string | null;
