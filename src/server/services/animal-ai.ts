@@ -143,7 +143,9 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
       .order("fed_at", { ascending: false }),
     supabase
       .from("feed_substitutes")
-      .select("primary_item_id, substitute_item_id, conversion_ratio, notes"),
+      .select(
+        "primary_item_id, substitute_item_id, conversion_ratio, transition_days, notes"
+      ),
     supabase
       .from("inventory_items")
       .select("id, name, unit, current_stock, market_avg_price"),
@@ -178,6 +180,7 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
     primary_item_id: string;
     substitute_item_id: string;
     conversion_ratio: number;
+    transition_days: number | null;
     notes: string | null;
   }>;
   const inventoryList = (inventoryRes.data ?? []) as Array<
@@ -229,6 +232,8 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
   }
 
   let dailyProzorroCost = 0;
+  let dailyPhysicalFeedKg = 0;
+  let dailyDmiKg = 0;
   const dietItemIds = new Set<string>();
 
   const dietNormsSummary = dietRows
@@ -249,6 +254,15 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
         dailyProzorroCost += dailyCost;
       }
 
+      const dmPercent = Number(inv.dry_matter_percent ?? 85);
+      const itemDmiKg =
+        inv.unit === "kg" ? round(dailyNorm * (dmPercent / 100), 3) : null;
+
+      if (itemDmiKg !== null) {
+        dailyPhysicalFeedKg += dailyNorm;
+        dailyDmiKg += itemDmiKg;
+      }
+
       const stats = logsByItem.get(inv.id);
       const plannedForLoggedDays = stats
         ? round(dailyNorm * stats.daysCount, 2)
@@ -263,6 +277,9 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
         itemName: inv.name,
         unit: inv.unit,
         dailyNormQty: dailyNorm,
+        dryMatterPercent: dmPercent,
+        dailyDmiKg: itemDmiKg,
+        shelfLifeDays: inv.shelf_life_days ?? null,
         dietNote: row.notes,
         marketAvgPriceUah: marketPrice,
         dailyMarketCostUah: dailyCost,
@@ -319,6 +336,7 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
         primaryName: primary.name,
         substituteName: substitute.name,
         conversionRatio: ratio,
+        transitionDays: Number(sub.transition_days ?? 14),
         primaryPriceUah: primaryPrice,
         effectiveSubstitutePriceUah: effectiveSubPrice,
         estimatedMonthlySavingsForThisAnimalUah: monthlySavings,
@@ -326,6 +344,9 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
       });
     }
   }
+
+  const weightKg = Number(animal.weight_kg);
+  const roundedDmiKg = round(dailyDmiKg, 2);
 
   const contextPayload = {
     generatedAt: new Date().toISOString().slice(0, 10),
@@ -338,9 +359,16 @@ export async function runAnimalAiAudit(animalId: string): Promise<{
       gender: animal.gender,
       birthDate: animal.birth_date,
       status: animal.status,
-      weightKg: Number(animal.weight_kg),
+      weightKg,
+      bcsScore: animal.bcs_score ?? null,
       dietType: animal.diet_type,
       declaredDailyFoodNormKg: Number(animal.daily_food_norm_kg),
+      dailyPhysicalFeedKg: round(dailyPhysicalFeedKg, 2),
+      dailyDmiKg: roundedDmiKg,
+      dmiPercentOfBodyWeight:
+        weightKg > 0 && roundedDmiKg > 0
+          ? round((roundedDmiKg / weightKg) * 100, 2)
+          : null,
       manualEstimatedDailyCostUah: Number(animal.estimated_daily_cost),
       prozorroDailyRationCostUah: round(dailyProzorroCost, 2),
       isWinterHeatingRequired: Boolean(animal.is_winter_heating_required),

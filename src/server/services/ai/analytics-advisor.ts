@@ -36,8 +36,10 @@ ACCURACY & SAFETY RULES:
 2. Suggest feed substitutions ONLY from the provided "profitableSubstitutes" list. Never invent dietary replacements on your own.
 3. Connect cross-module facts when relevant (low stock + overpaid pending invoice + local Prozorro supplier or substitute).
 4. Respect "previousHumanDecisions" (dismissed or deferred recommendations and team notes). Do not repeat explicitly dismissed suggestions unless the situation became critical.
-5. Copy the exact UUID into animal_id, inventory_item_id, or expense_id when a recommendation relates to a specific entity; otherwise set to null.
+5. Body condition (BCS 1-10) & Dry Matter Intake (DMI): check "animal.bcsScore" (5 is optimal; <=4 indicates underweight, >=7 indicates overweight) together with "animal.dailyDmiKg" and "animal.dmiPercentOfBodyWeight". When suggesting a substitute from "safeSubstitutes", always mention the required gradual adaptation buffer ("transitionDays" days).
 6. Produce 3 to 6 non-redundant recommendations sorted from highest priority to lowest.
+7. Respect warehouse and shelf-life limits: never recommend ordering more than "maxExtraQtyByWarehouse" or "maxQtyByShelfLife" when those limits are provided. Mention the target warehouse name where relevant.
+8. Respect feed transition buffers: if suggesting a feed substitution where "hasTransitionBuffer" is false (primaryDaysRemaining < transitionDays), explicitly warn that remaining stock is shorter than the required gradual adaptation period and advise ordering a small bridge batch of the primary feed first.
 `;
 
   const userPrompt = `Here is the current operational snapshot of the zoo:\n\n${JSON.stringify(

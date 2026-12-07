@@ -30,6 +30,9 @@ export interface SubstituteOpportunity {
   substituteName: string;
   unit: string;
   conversionRatio: number;
+  transitionDays: number;
+  primaryDaysRemaining: number;
+  hasTransitionBuffer: boolean;
   primaryPrice: number;
   substitutePrice: number;
   effectiveSubstitutePrice: number;
@@ -134,7 +137,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     supabase
       .from("feed_substitutes")
       .select(
-        "id, primary_item_id, substitute_item_id, conversion_ratio, notes"
+        "id, primary_item_id, substitute_item_id, conversion_ratio, transition_days, notes"
       ),
     supabase
       .from("market_sync_logs")
@@ -173,6 +176,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     primary_item_id: string;
     substitute_item_id: string;
     conversion_ratio: number;
+    transition_days: number | null;
     notes: string | null;
   }>;
 
@@ -342,7 +346,10 @@ export async function getDashboardData(): Promise<DashboardData> {
     }))
     .sort((a, b) => b.amount - a.amount);
 
-  // 5. Економія на замінниках кормів (feed_substitutes + ціни Prozorro)
+  // 5. Економія на замінниках кормів (feed_substitutes + ціни Prozorro + буфер переходу)
+  const daysRemainingByItemId = new Map(
+    stockRunway.map(s => [s.item.id, s.daysRemaining])
+  );
   const substituteOpportunities: SubstituteOpportunity[] = [];
 
   for (const sub of substitutes) {
@@ -363,6 +370,10 @@ export async function getDashboardData(): Promise<DashboardData> {
     if (!primaryPrice || !substitutePrice || dailyDemand <= 0) continue;
 
     const ratio = Number(sub.conversion_ratio);
+    const transitionDays = Number(sub.transition_days ?? 14);
+    const primaryDaysRemaining = daysRemainingByItemId.get(primary.id) ?? 0;
+    const hasTransitionBuffer = primaryDaysRemaining >= transitionDays;
+
     const effectiveSubstitutePrice = round(substitutePrice * ratio, 2);
     const monthlySavings = round(
       (primaryPrice - effectiveSubstitutePrice) * dailyDemand * 30,
@@ -375,6 +386,9 @@ export async function getDashboardData(): Promise<DashboardData> {
       substituteName: substitute.name,
       unit: primary.unit,
       conversionRatio: ratio,
+      transitionDays,
+      primaryDaysRemaining,
+      hasTransitionBuffer,
       primaryPrice,
       substitutePrice,
       effectiveSubstitutePrice,

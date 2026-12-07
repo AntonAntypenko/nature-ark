@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getDashboardData } from "@/server/services/dashboard";
 import { getSystemSettings } from "@/server/services/settings";
+import { getWarehousesWithUsage } from "@/server/services/warehouses";
 import { generateGlobalAuditWithGemini } from "@/server/services/ai/analytics-advisor";
 import type {
   AiAuditRun,
@@ -227,13 +228,14 @@ export async function runGlobalAiAudit(): Promise<{
 }> {
   const supabase = await createClient();
 
-  const [settings, dashboardData, animalsRes, priorDecisionsRes] =
+  const [settings, dashboardData, warehouses, animalsRes, priorDecisionsRes] =
     await Promise.all([
       getSystemSettings(),
       getDashboardData(),
+      getWarehousesWithUsage(),
       supabase
         .from("animals")
-        .select("id, name, species, inventory_number, status, notes")
+        .select("id, name, species, inventory_number, status, bcs_score, notes")
         .order("inventory_number"),
       supabase
         .from("ai_recommendations")
@@ -249,8 +251,11 @@ export async function runGlobalAiAudit(): Promise<{
     species: string;
     inventory_number: string;
     status: string;
+    bcs_score: number | null;
     notes: string | null;
   }>;
+
+  const warehouseMap = new Map(warehouses.map(w => [w.id, w]));
 
   const urgentThresholdDays = settings.critical_stock_days + 3;
   const urgentStock = dashboardData.stockRunway.filter(
@@ -317,21 +322,49 @@ export async function runGlobalAiAudit(): Promise<{
       criticalOverpayPercent: settings.critical_overpay_percent,
     },
     kpis: dashboardData.kpis,
-    urgentStockItems: urgentStock.map(s => ({
-      inventory_item_id: s.item.id,
-      name: s.item.name,
-      unit: s.item.unit,
-      currentStock: Number(s.item.current_stock),
-      dailyDemand: s.dailyDemand,
-      daysRemaining: s.daysRemaining,
-      severity: s.severity,
-      marketAvgPriceUah: s.item.market_avg_price,
-      recommendedOrderQty: s.recommendedOrderQty,
-      estimatedOrderCostUah: s.estimatedOrderCost,
-      localProzorroSuppliers: localSuppliersByItem.get(s.item.id) ?? [],
-      otherRegionCheapestSupplier:
-        otherRegionCheapestByItem.get(s.item.id) ?? null,
+    warehouses: warehouses.map(w => ({
+      name: w.name,
+      zoneType: w.zone_type,
+      capacityM3: w.capacity_m3,
+      usedVolumeM3: w.usedVolumeM3,
+      freeVolumeM3: w.freeVolumeM3,
+      occupancyPercent: w.occupancyPercent,
+      monthlyOperatingCostUah: w.monthly_operating_cost,
     })),
+    urgentStockItems: urgentStock.map(s => {
+      const wh = s.item.warehouse_id
+        ? warehouseMap.get(s.item.warehouse_id)
+        : null;
+      const density =
+        Number(s.item.density_kg_m3) > 0 ? Number(s.item.density_kg_m3) : 500;
+      const maxExtraQtyByWarehouse = wh
+        ? Math.floor(wh.freeVolumeM3 * density)
+        : null;
+      const maxQtyByShelfLife = s.item.shelf_life_days
+        ? Math.floor(s.dailyDemand * s.item.shelf_life_days)
+        : null;
+
+      return {
+        inventory_item_id: s.item.id,
+        name: s.item.name,
+        unit: s.item.unit,
+        currentStock: Number(s.item.current_stock),
+        dailyDemand: s.dailyDemand,
+        daysRemaining: s.daysRemaining,
+        severity: s.severity,
+        warehouseName: wh?.name ?? null,
+        warehouseFreeVolumeM3: wh?.freeVolumeM3 ?? null,
+        maxExtraQtyByWarehouse,
+        shelfLifeDays: s.item.shelf_life_days ?? null,
+        maxQtyByShelfLife,
+        marketAvgPriceUah: s.item.market_avg_price,
+        recommendedOrderQty: s.recommendedOrderQty,
+        estimatedOrderCostUah: s.estimatedOrderCost,
+        localProzorroSuppliers: localSuppliersByItem.get(s.item.id) ?? [],
+        otherRegionCheapestSupplier:
+          otherRegionCheapestByItem.get(s.item.id) ?? null,
+      };
+    }),
     pendingInvoices: dashboardData.pendingInvoices.map(inv => ({
       expense_id: inv.id,
       vendor: inv.vendor,
@@ -349,19 +382,27 @@ export async function runGlobalAiAudit(): Promise<{
         primaryName: s.primaryName,
         substituteName: s.substituteName,
         conversionRatio: s.conversionRatio,
+        transitionDays: s.transitionDays,
+        primaryDaysRemaining: s.primaryDaysRemaining,
+        hasTransitionBuffer: s.hasTransitionBuffer,
         primaryPriceUah: s.primaryPrice,
         effectiveSubstitutePriceUah: s.effectiveSubstitutePrice,
         monthlySavingsUah: s.monthlySavings,
         notes: s.notes,
       })),
     animalsNeedingAttention: animals
-      .filter(a => a.status !== "healthy")
+      .filter(
+        a =>
+          a.status !== "healthy" ||
+          (a.bcs_score !== null && (a.bcs_score <= 4 || a.bcs_score >= 7))
+      )
       .map(a => ({
         animal_id: a.id,
         name: a.name,
         species: a.species,
         inventoryNumber: a.inventory_number,
         status: a.status,
+        bcsScore: a.bcs_score,
         notes: a.notes,
       })),
     unfedAnimalsToday: dashboardData.unfedAnimalsToday.map(a => ({
